@@ -26,6 +26,7 @@ import io.strimzi.operator.cluster.operator.resource.kubernetes.RoleOperator;
 import io.strimzi.operator.cluster.operator.resource.kubernetes.SecretOperator;
 import io.strimzi.operator.cluster.operator.resource.kubernetes.ServiceAccountOperator;
 import io.strimzi.operator.common.Annotations;
+import io.strimzi.operator.common.InvalidConfigurationException;
 import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.ReconciliationLogger;
 import io.strimzi.operator.common.Util;
@@ -511,12 +512,17 @@ public class EntityOperatorReconciler {
                     .reconcile(reconciliation, reconciliation.namespace(), KafkaResources.entityOperatorDeploymentName(reconciliation.name()), deployment)
                     .mapEmpty();
         } else {
-            // Log warning if we're deleting due to invalid configuration
+            // Log warning and fail if we're deleting due to invalid configuration
             if (entityOperator != null && !entityOperatorHasValidConfig()) {
-                LOGGER.warnCr(reconciliation,
-                        "Entity Operator deployment will be deleted because Topic Operator and/or User Operator are configured with " +
-                                "watchedNamespace set to a different namespace but the feature is disabled. " +
-                                "To enable cross-namespace watching, set STRIMZI_ENTITY_OPERATOR_WATCHED_NAMESPACE_ENABLED=true");
+                String errorMessage = "Entity Operator deployment deleted because Topic Operator and/or User Operator are configured with " +
+                        "watchedNamespace set to a different namespace but the feature is disabled. " +
+                        "To enable cross-namespace watching, set STRIMZI_ENTITY_OPERATOR_WATCHED_NAMESPACE_ENABLED=true";
+
+                LOGGER.warnCr(reconciliation, errorMessage);
+
+                return deploymentOperator
+                        .reconcile(reconciliation, reconciliation.namespace(), KafkaResources.entityOperatorDeploymentName(reconciliation.name()), null)
+                        .compose(v -> Future.failedFuture(new InvalidConfigurationException(errorMessage)));
             }
 
             return deploymentOperator

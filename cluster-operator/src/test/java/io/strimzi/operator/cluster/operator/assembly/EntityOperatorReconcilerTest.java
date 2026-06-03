@@ -35,6 +35,7 @@ import io.strimzi.operator.cluster.operator.resource.kubernetes.RoleOperator;
 import io.strimzi.operator.cluster.operator.resource.kubernetes.SecretOperator;
 import io.strimzi.operator.cluster.operator.resource.kubernetes.ServiceAccountOperator;
 import io.strimzi.operator.common.Annotations;
+import io.strimzi.operator.common.InvalidConfigurationException;
 import io.strimzi.operator.common.Reconciliation;
 import io.strimzi.operator.common.Util;
 import io.strimzi.operator.common.model.Ca;
@@ -57,6 +58,7 @@ import java.util.Objects;
 import static io.strimzi.operator.common.model.cruisecontrol.CruiseControlApiProperties.TOPIC_OPERATOR_PASSWORD_KEY;
 import static io.strimzi.operator.common.model.cruisecontrol.CruiseControlApiProperties.TOPIC_OPERATOR_USERNAME;
 import static io.strimzi.operator.common.model.cruisecontrol.CruiseControlApiProperties.TOPIC_OPERATOR_USERNAME_KEY;
+import static org.hamcrest.CoreMatchers.instanceOf;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.notNullValue;
 import static org.hamcrest.CoreMatchers.nullValue;
@@ -815,8 +817,14 @@ public class EntityOperatorReconcilerTest {
 
         Checkpoint async = context.checkpoint();
         rcnclr.reconcile(false, null, null, Clock.systemUTC())
-                .onComplete(context.succeeding(v -> context.verify(() -> {
-                    // Verify all resources are deleted (null passed to reconcile)
+                .onComplete(context.failing(error -> context.verify(() -> {
+                    // Verify the reconciliation failed with InvalidConfigurationException
+                    assertThat(error, instanceOf(InvalidConfigurationException.class));
+                    assertThat(error.getMessage(), is("Entity Operator deployment deleted because Topic Operator and/or User Operator are configured with " +
+                            "watchedNamespace set to a different namespace but the feature is disabled. " +
+                            "To enable cross-namespace watching, set STRIMZI_ENTITY_OPERATOR_WATCHED_NAMESPACE_ENABLED=true"));
+
+                    // Verify all resources are deleted (null passed to reconcile) before failure
                     assertThat(saCaptor.getAllValues().size(), is(1));
                     assertThat(saCaptor.getValue(), is(nullValue()));
 
@@ -936,8 +944,11 @@ public class EntityOperatorReconcilerTest {
 
         Checkpoint async = context.checkpoint();
         rcnclr.reconcile(false, null, null, Clock.systemUTC())
-                .onComplete(context.succeeding(v -> context.verify(() -> {
-                    // Verify ENTIRE Entity Operator deployment is deleted
+                .onComplete(context.failing(error -> context.verify(() -> {
+                    // Verify the reconciliation failed with InvalidConfigurationException
+                    assertThat(error, instanceOf(InvalidConfigurationException.class));
+
+                    // Verify ENTIRE Entity Operator deployment is deleted before failure
                     // even though only one operator has watchedNamespace configured
 
                     assertThat(saCaptor.getAllValues().size(), is(1));
